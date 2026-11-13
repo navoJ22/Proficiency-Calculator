@@ -31,6 +31,7 @@ heroes = {
     "1040": "Mister Fantastic",
     "1030": "Moon Knight",
     "1045": "Namor",
+	"1068": "Nightcrawler",
     "1054": "Phoenix",
     "1048": "Psylocke",
     "1038": "Scarlet Witch",
