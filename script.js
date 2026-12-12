@@ -1642,6 +1642,7 @@ function getReadMails(){
 function saveReadMails(readMails){
 	localStorage.setItem(READ_MAILS_KEY, JSON.stringify([...readMails]));
 	updateMailNotification(readMails);
+	queueSupabaseSync();
 }
 
 function updateMailNotification(readMails = getReadMails()){
@@ -1655,6 +1656,10 @@ function renderMailbox(){
 	if(!list || !detail) return;
 	const readMails = getReadMails();
 	const activeMail = MAIL_ITEMS.find(mail => mail.id === selectedMailId) || MAIL_ITEMS[0];
+	if(!readMails.has(activeMail.id)){
+		readMails.add(activeMail.id);
+		saveReadMails(readMails);
+	}
 	list.innerHTML = MAIL_ITEMS.map(mail => {
 		const state = mail.id === activeMail.id ? "is-selected" : readMails.has(mail.id) ? "is-read" : "is-unread";
 		const localTime = formatMailTime(mail.time);
@@ -2473,7 +2478,18 @@ async function handleUserLogin(user) {
     }
 
 	if(profile && profile.data){
-		syncSupabaseToLocalStorage(profile.data);
+		const localReadMails = getReadMails();
+		const cloudReadMails = new Set(
+			Array.isArray(profile.data.ReadMails) ? profile.data.ReadMails.map(Number) : []
+		);
+		const mergedReadMails = new Set([...cloudReadMails, ...localReadMails]);
+		syncSupabaseToLocalStorage({
+			...profile.data,
+			ReadMails: [...mergedReadMails]
+		});
+		if([...localReadMails].some(id => !cloudReadMails.has(id))){
+			await pushToSupabase();
+		}
 
 		renderHeroes(roleFilter.value, searchInput.value);
 
