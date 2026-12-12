@@ -1,4 +1,5 @@
 from pathlib import Path
+import argparse
 from PIL import Image
 import subprocess
 import shutil
@@ -7,16 +8,13 @@ import numpy as np
 
 BASE = Path(__file__).parent
 
-COLUMNS = 6
-ROWS = 10
+COLUMNS = 5
+ROWS = 8
 FPS = 25
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 
 FFMPEG = shutil.which("ffmpeg")
-
-if FFMPEG is None:
-    raise RuntimeError("FFmpeg was not found in PATH.")
 
 BAYER = np.array([
     [0, 8, 2, 10],
@@ -89,6 +87,10 @@ def dither_alpha(image):
     return Image.fromarray(array, "RGBA")
 
 def create_gif(sprites, output):
+    if FFMPEG is None:
+        create_gif_with_pillow(sprites, output)
+        return
+
     with tempfile.TemporaryDirectory() as temp:
         temp_dir = Path(temp)
 
@@ -117,7 +119,6 @@ def create_gif(sprites, output):
             ],
             check=True
         )
-
         subprocess.run(
             [
                 FFMPEG,
@@ -137,7 +138,57 @@ def create_gif(sprites, output):
             check=True
         )
 
-for image_path in BASE.iterdir():
+
+def create_gif_with_pillow(sprites, output):
+    """Pillow fallback used when FFmpeg is unavailable."""
+    sample = Image.new(
+        "RGB",
+        (sprites[0].width * COLUMNS, sprites[0].height * ROWS),
+        (0, 0, 0),
+    )
+    for index, sprite in enumerate(sprites):
+        sample.paste(sprite.convert("RGB"), ((index % COLUMNS) * sprite.width,
+                                              (index // COLUMNS) * sprite.height))
+
+    quantized_palette = sample.quantize(colors=255, method=Image.Quantize.MEDIANCUT)
+    palette_data = quantized_palette.getpalette()[:255 * 3]
+    palette = [0, 0, 0] + palette_data
+    palette += [0] * (768 - len(palette))
+    palette_image = Image.new("P", (1, 1))
+    palette_image.putpalette(palette)
+
+    frames = []
+    for sprite in sprites:
+        rgba = sprite.convert("RGBA")
+        alpha = np.asarray(rgba.getchannel("A"))
+        indexed = rgba.convert("RGB").quantize(
+            palette=palette_image,
+            dither=Image.Dither.FLOYDSTEINBERG,
+        )
+        indices = (np.asarray(indexed, dtype=np.uint8) + 1).astype(np.uint8)
+        indices[alpha == 0] = 0
+        frame = Image.fromarray(indices, mode="P")
+        frame.putpalette(palette)
+        frames.append(frame)
+
+    frames[0].save(
+        output,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=round(1000 / FPS),
+        loop=0,
+        transparency=0,
+        disposal=2,
+        optimize=False,
+    )
+
+parser = argparse.ArgumentParser(description="Convert hero mastery sprite sheets to looping GIFs.")
+parser.add_argument("--image", action="append", default=[], help="Convert only this image; may be repeated")
+args = parser.parse_args()
+image_paths = [BASE / Path(item).name for item in args.image] if args.image else list(BASE.iterdir())
+
+for image_path in image_paths:
     if not image_path.is_file():
         continue
 
